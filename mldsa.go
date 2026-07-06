@@ -246,12 +246,24 @@ func (pk *PublicKey) Parameters() *Parameters {
 }
 
 // Verify reports whether signature is a valid signature of message by pk.
-func Verify(pk *PublicKey, message []byte, signature []byte, opts *Options) error {
-	var context string
-	if opts != nil {
-		context = opts.Context
+//
+// If opts is nil or opts.HashFunc returns zero, the message is verified directly.
+// If opts.HashFunc returns mldsacrypto.MLDSAMu, the provided message must be a
+// pre-hashed μ message representative. opts can be of type *Options.
+func Verify(pk *PublicKey, message []byte, signature []byte, opts crypto.SignerOpts) error {
+	switch {
+	case opts == nil || opts.HashFunc() == 0:
+		var context string
+		if opts, ok := opts.(*Options); ok {
+			context = opts.Context
+		}
+		return mldsa.Verify(pk.key, message, signature, context)
+	case opts.HashFunc() == mldsacrypto.MLDSAMu:
+		// Verify the pre-hashed μ message representative.
+		return mldsa.VerifyExternalMu(pk.key, message, signature)
+	default:
+		return errors.New("mldsa: invalid SignerOpts.HashFunc")
 	}
-	return mldsa.Verify(pk.key, message, signature, context)
 }
 
 // Options contains additional options for signing and verifying ML-DSA signatures.
